@@ -67,4 +67,39 @@
 # print(copy_list)
 # copy_list[0] = 'hi'
 # print(_list)
-# print(copy_list)
+# print(copy_list
+
+"""
+*
+**
+***
+****
+*****
+"""
+# Input
+n: int = 6
+# for i in range(1, n + 1):
+#     print("*" * i)
+
+"""
+*****
+****
+***
+**
+*
+"""
+# for i in range(n, 0, -1):
+#     print("*" * i)
+
+"""
+     *
+    ***
+   *****
+  *******
+ *********
+***********
+"""
+# for i in range(1, n + 1):
+#     spaces = " " * (n - i)
+#     stars = "*" * (2 * i - 1)
+#     print(spaces + stars)

@@ -1005,3 +1005,291 @@ FROM ranked_salary AS rs
 JOIN departments AS d
 	ON rs.department_id = d.department_id
 WHERE rs.rank_num <= 3;
+
+/* Q79. Write a SQL query to return the latest order for each
+customer who has ordered. If timestamps tie, choose the greatest
+order_id. */
+
+WITH orders_ranking AS (
+	SELECT
+		order_id,
+		customer_id,
+		ordered_at,
+		status,
+		ROW_NUMBER() OVER (
+			PARTITION BY customer_id
+			ORDER BY ordered_at DESC, order_id DESC
+		) AS rank_num
+	FROM orders
+)
+
+SELECT *
+FROM orders_ranking
+WHERE rank_num = 1;
+
+/* Q80. Write a SQL query to show each delivered order's payable
+amount and that customer's running payable total. Order by
+oredered_at , then order_id. */
+
+WITH payable_amounts AS (
+	SELECT
+		o.order_id,
+		o.customer_id,
+		o.ordered_at,
+		COALESCE(SUM((oi.quantity * oi.unit_price)-oi.discount_amount), 0) + o.shipping_fee AS payable_amount
+	FROM orders AS o
+	JOIN order_items AS oi
+		ON o.order_id = oi.order_id
+	WHERE o.status = 'delivered'
+	GROUP BY
+		o.order_id,
+		o.customer_id,
+		o.ordered_at,
+		o.shipping_fee
+)
+
+SELECT
+	order_id,
+	customer_id,
+	payable_amount,
+	SUM(payable_amount) OVER (
+		PARTITION BY customer_id
+		ORDER BY ordered_at, order_id
+	) AS running_payable
+FROM payable_amounts
+ORDER BY ordered_at, order_id;
+
+/* Q81. Write a SQL query to find the two best-selling products
+by units sold in each category, using delivered orders. Include
+ties.*/
+
+WITH units_sold_category AS (
+	SELECT 
+		oi.product_id,
+		p.category_id,
+		SUM(oi.quantity) AS units_sold
+	FROM order_items AS oi
+	JOIN products AS p
+		ON oi.product_id = p.product_id
+	JOIN orders AS o
+		ON oi.order_id = o.order_id
+	WHERE o.status = 'delivered'
+	GROUP BY oi.product_id, p.category_id
+),
+
+rank_by_unitsold AS (
+	SELECT
+		product_id,
+		category_id,
+		units_sold,
+		DENSE_RANK() OVER (
+			PARTITION BY category_id
+			ORDER BY units_sold DESC
+		) AS rank_num
+	FROM units_sold_category
+)
+
+SELECT
+	product_id,
+	category_id,
+	units_sold
+FROM rank_by_unitsold
+WHERE rank_num <=2;
+
+/* Q82. Write a SQL query to find employees earning more than 
+their department's average Salary, showing both amounts.*/
+
+WITH salary_comparison AS (
+	SELECT
+		employee_id,
+		employee_name,
+		department_id,
+		salary,
+		AVG(salary) OVER (
+			PARTITION BY department_id
+		) AS department_avg_salary
+	FROM employees
+)
+
+SELECT *
+FROM salary_comparison
+WHERE salary > department_avg_salary
+ORDER BY department_id, employee_id;
+
+/* Q83. Write a SQL query to return every delivered order tied
+for its cutomer's highest payable amount. */
+
+WITH customer_along_payable AS (
+	SELECT
+		o.order_id,
+		o.customer_id,
+		COALESCE(SUM((oi.quantity * oi.unit_price) - oi.discount_amount),0) + o.shipping_fee AS payable_amount
+	FROM orders AS o
+	JOIN order_items AS oi
+		ON o.order_id = oi.order_id
+	WHERE o.status = 'delivered'
+	GROUP BY
+		o.order_id,
+		o.customer_id,
+		o.shipping_fee
+	ORDER BY order_id, customer_id
+),
+ranked_orders AS (
+	SELECT	
+		order_id,
+		customer_id,
+		payable_amount,
+		DENSE_RANK() OVER (
+			PARTITION BY customer_id
+			ORDER BY payable_amount DESC
+		) AS rank_num
+	FROM customer_along_payable
+)
+
+SELECT
+	order_id,
+	customer_id,
+	payable_amount,
+	rank_num
+FROM ranked_orders
+WHERE rank_num = 1
+ORDER BY customer_id, order_id;
+
+/* Q84. Write a SQL query to return the most recent review for
+each product with reviews. Break timestamp ties by greatest
+review_id.*/
+
+WITH ranked_reviews AS (
+	SELECT
+		review_id,
+		product_id,
+		review_text,
+		reviewed_at,
+		ROW_NUMBER() OVER(
+			PARTITION BY product_id
+			ORDER BY reviewed_at DESC, review_id DESC
+		) AS rank_num
+	FROM reviews
+)
+
+SELECT
+	review_id,
+	product_id,
+	review_text,
+	reviewed_at
+FROM ranked_reviews
+WHERE rank_num = 1;
+
+/*--------------------------------------------------------------
+            STAGE 8 — Interview business problems and 
+			                edge cases
+---------------------------------------------------------------*/
+
+/* Q85. Write a SQL query to find non-cancelled orders with no
+successfull payment, including orders with failed payment
+attempts. */
+
+SELECT * FROM payments;
+SELECT
+	o.order_id,
+	o.customer_id,
+	o.status AS order_status,
+    o.ordered_at
+FROM orders AS o
+WHERE o.status <> 'cancelled'
+	AND NOT EXISTS (
+		SELECT 1
+		FROM payments AS p
+		WHERE p.order_id = o.order_id
+			AND p.status = 'success'
+	)
+ORDER BY o.order_id;
+
+/* Q86. Write a SQL query to find non-cancelled orders where 
+the total of succesful payments differs from the payable 
+amount. Show both amounts and the difference. Caculate the 
+order total before joining payments. */
+
+WITH delivered_amount_payable AS (
+	SELECT
+		o.order_id,
+		o.customer_id,
+		o.ordered_at,
+		COALESCE(SUM((oi.quantity * oi.unit_price)-oi.discount_amount),0) + o.shipping_fee AS payable_amount
+	FROM orders AS o
+	JOIN order_items AS oi
+		ON o.order_id = oi.order_id
+	WHERE o.status <> 'cancelled'
+	GROUP BY
+		o.order_id,
+		o.customer_id,
+		o.ordered_at,
+		o.shipping_fee
+),
+successfull_payment AS (
+	SELECT
+		order_id,
+		SUM(amount) AS total_payment
+	FROM payments
+	WHERE status = 'success'
+	GROUP BY order_id
+	ORDER BY order_id
+), /* I Did this because some of the payments of order_id has
+ made in split times*/
+ 
+comparison AS (
+	SELECT
+		dp.order_id,
+		dp.customer_id,
+		dp.ordered_at,
+		dp.payable_amount,
+		COALESCE(p.total_payment,0) AS payment_amount,
+		(dp.payable_amount - COALESCE(p.total_payment,0)) AS difference_amount
+	FROM delivered_amount_payable AS dp
+	LEFT JOIN successfull_payment AS p
+		ON dp.order_id = p.order_id			
+) /* I keep the left join since some orders aren't available
+on payments section */
+
+SELECT * FROM comparison
+WHERE difference_amount <> 0
+ORDER BY order_id;
+
+/* Q87. Write a SQL query to find customers with at least two
+delivered orders. Show each customer's delivered-order count.*/
+
+SELECT 
+	customer_id,
+	COUNT(*) AS delivered_order_counts
+FROM orders
+WHERE status = 'delivered'
+GROUP BY customer_id
+HAVING COUNT(*) >= 2
+ORDER BY customer_id;
+
+/* Q88. Write a SQL query to find cancelled orders that have
+a successful payment. Return each order once, even if it has
+multiple payments. */
+
+SELECT 
+	o.order_id,
+	o.customer_id,
+	o.ordered_at,
+	o.status
+FROM orders AS o
+WHERE o.status ='cancelled'
+	AND EXISTS (
+		SELECT 1
+		FROM payments AS p
+		WHERE p.order_id = o.order_id
+	    	AND p.status = 'success'
+	)
+ORDER BY o.order_id;
+
+/* Q89. Write a SQL query to show each product's units sold
+through delivered orders and units returned through approved
+returns. Avoid counting solid units more than once when a
+product has mulitple return records. */
+
+
+	
