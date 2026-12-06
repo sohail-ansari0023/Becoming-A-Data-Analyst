@@ -475,7 +475,7 @@ By completing this assessment, you have practised:
 5. AND and OR combinations.
 6. IFS-based classification.
 7. SUMIF and SUMIFS.
-8. COUNTIF and clsCOUNTIFS.
+8. COUNTIF and COUNTIFS.
 9. AVERAGEIF and AVERAGEIFS.
 10. Criteria syntax and conditional calculations.
 11. IFERROR and calculation error handling.
