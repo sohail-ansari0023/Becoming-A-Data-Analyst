@@ -1291,5 +1291,40 @@ through delivered orders and units returned through approved
 returns. Avoid counting solid units more than once when a
 product has mulitple return records. */
 
+WITH sold_units AS (
+	SELECT
+		oi.product_id,
+		SUM(oi.quantity) AS sold_quantity
+	FROM order_items AS oi
+	JOIN orders AS o
+		ON oi.order_id = o.order_id
+	WHERE o.status = 'delivered'
+	GROUP BY oi.product_Id
+),
+approved_returns AS (
+	SELECT
+		oi.product_id,
+		SUM(ret.quantity) AS returned_quantity
+	FROM order_returns AS ret
+	JOIN order_items AS oi
+		ON ret.order_item_id = oi.order_item_id
+	JOIN orders AS o
+		ON oi.order_id =  o.order_id
+	WHERE ret.status = 'approved'
+		AND o.status = 'delivered'
+	GROUP BY oi.product_id
+)
 
+SELECT
+	p.product_id,
+	p.product_name,
+	COALESCE(su.sold_quantity, 0) AS sold_quantity,
+	COALESCE(ar.returned_quantity) AS returned_quantiy
+FROM products AS p
+LEFT JOIN sold_units AS su
+	ON p.product_id = su.product_id
+LEFT JOIN approved_returns AS ar
+	ON p.product_id = ar.product_id
+ORDER BY p.product_id;
+	
 	
